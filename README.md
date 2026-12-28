@@ -4,12 +4,31 @@ A Windows app for playing along with songs. It splits any song into six tracks, 
 
 ![Stem Player with the guitar track muted and a section looping](docs/screenshot.png)
 
+## Install
+
+1. Download **Stem-Player-Setup.exe** from the [latest release](https://github.com/datmai-ml/stem-player/releases/latest).
+2. Open it and click **Install**. It finds your graphics card and downloads what that card needs, which is several GB.
+
+Windows may say it protected your PC, because the installer isn't signed. Click **More info**, then **Run anyway**.
+
+You need Windows 10 or 11 (64-bit), 9 GB of free space, an up-to-date graphics driver and one of these cards:
+
+| Card | Status |
+| --- | --- |
+| Radeon RX 7900 XT | Tested |
+| Other Radeon RX 6000, 7000 and 9000 cards | Should work, not tested |
+| NVIDIA GeForce GTX 900 and newer, all RTX cards | Should work, not tested on a real card yet |
+
+The install folder can only use English letters. Setup picks a suitable one for you.
+
+To remove it, use **Settings > Apps** in Windows. Your split songs stay in `Music\Stem Player`.
+
 ## Features
 
 - **Six tracks:** guitar, vocals, drums, bass, piano and other, each with mute, solo and volume
 - **Speed from 50% to 150%** without changing the pitch
 - **Looping:** drag across a waveform to repeat a section
-- **Runs on AMD Radeon GPUs** through ROCm on Windows
+- **Runs on your graphics card**, NVIDIA (CUDA) or AMD Radeon (ROCm)
 - **Private:** splitting and playback happen on your computer
 
 On a Radeon RX 7900 XT, a 4:17 song splits in about 22 seconds.
@@ -27,6 +46,7 @@ On a Radeon RX 7900 XT, a 4:17 song splits in about 22 seconds.
 
 | File | What it does |
 | --- | --- |
+| `installer.cs` | The setup program: detects the graphics card and downloads the right PyTorch build and the model |
 | `launcher.cs` | The small `.exe` that starts the app without a console |
 | `main.py` | Opens the window (pywebview and WebView2) |
 | `server.py` | Decodes songs with ffmpeg, runs the split queue and serves the page |
@@ -36,19 +56,17 @@ On a Radeon RX 7900 XT, a 4:17 song splits in about 22 seconds.
 
 The player mixes the tracks first and then changes the speed of that single mix, so the tracks can't drift apart. Speed changes use WSOLA: short overlapping slices, each lined up with the waveform before it.
 
-## Build it
+## Build the installer
 
-You need Windows 11, a Radeon RX 7900 series card with a recent AMD driver, [uv](https://docs.astral.sh/uv/) and [ffmpeg](https://ffmpeg.org/). Then run:
+You only need Windows 10 or 11, because the C# compiler comes with it:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-This downloads about 2.5 GB (Python, PyTorch with ROCm, and the model) and creates `Stem Player.exe` in a `Stem Player` folder in your user folder.
-
-For another Radeon card, change `device-gfx1100` in `requirements.txt` to match your GPU. Only the RX 7900 XT has been tested.
+This creates `dist\Stem-Player-Setup.exe`. The app's files are embedded in it. Everything else is downloaded when someone runs it.
 
 ## Credits
 
 - BS-RoFormer: [paper](https://arxiv.org/abs/2309.02612) and [reference implementation](https://github.com/lucidrains/BS-RoFormer)
-- Model: BS-RoFormer SW by jarredou. The build script downloads it from a [mirror](https://huggingface.co/FractalSurfer/BS-RoFormer-SW-6stem). Its author didn't state a license, so it isn't included in this repository.
+- Model: BS-RoFormer SW by jarredou. The installer downloads it from a [mirror](https://huggingface.co/FractalSurfer/BS-RoFormer-SW-6stem). Its author didn't state a license, so it isn't included in this repository.

@@ -18,7 +18,6 @@ from urllib.parse import parse_qs, urlparse
 ROOT = Path(__file__).resolve().parent
 LIBRARY = Path.home() / "Music" / "Stem Player"
 MODEL = ROOT / "models" / "BS-Rofo-SW-Fixed.ckpt"
-FFMPEG = str(ROOT / "ffmpeg.exe") if (ROOT / "ffmpeg.exe").exists() else "ffmpeg"
 PORT = 8765
 URL = f"http://127.0.0.1:{PORT}/"
 RATE = 44100
@@ -54,10 +53,11 @@ def load_library():
 
 
 def decode(path):
+    import imageio_ffmpeg
     import numpy as np
 
     result = subprocess.run(
-        [FFMPEG, "-v", "error", "-nostdin", "-i", str(path), "-map", "0:a:0",
+        [imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-nostdin", "-i", str(path), "-map", "0:a:0",
          "-f", "f32le", "-ac", "2", "-ar", str(RATE), "-"],
         capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW,
     )
@@ -75,13 +75,16 @@ def run_model(mix, song_id):
     import torch
 
     try:
-        # Half precision is about 4x faster and sounds the same.
-        with torch.autocast("cuda", torch.float16):
-            stems = roformer.separate(
-                _model, mix, "cuda", lambda done: update(song_id, progress=done))
-        if not all(stem.isfinite().all() for stem in stems.values()):
-            raise RuntimeError("the result contained invalid numbers")
-        return stems
+        # Half precision is faster and sounds the same, but some cards, such as the
+        # GTX 16 series, can return invalid numbers. Those get a second try in full.
+        for half in (True, False):
+            with torch.autocast("cuda", torch.float16, enabled=half):
+                stems = roformer.separate(
+                    _model, mix, "cuda", lambda done: update(song_id, progress=done))
+            if all(stem.isfinite().all() for stem in stems.values()):
+                return stems
+            print(f"Invalid numbers with half precision {half}", flush=True)
+        raise RuntimeError("the result contained invalid numbers")
     except RuntimeError as error:
         print(f"Graphics card error: {error}", flush=True)
         raise ValueError("The graphics card couldn't finish this song. Close other programs "
@@ -103,7 +106,8 @@ def separate(song_id):
     wav = torch.from_numpy(decode(source))
 
     if not torch.cuda.is_available():  # ROCm cards also go by "cuda" in PyTorch
-        raise ValueError("No supported AMD graphics card was found. Update your AMD driver and try again.")
+        raise ValueError("No supported graphics card was found. Update your "
+                         "NVIDIA or AMD driver, restart the computer and try again.")
     if _model is None:
         update(song_id, stage="Loading the splitter")
         _model = roformer.load(MODEL)

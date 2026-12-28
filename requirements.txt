@@ -1,6 +1,6 @@
---index-url https://pypi.org/simple
---extra-index-url https://stable.repo.amd.com/rocm/whl-next/
-torch[device-gfx1100]==2.15.0+rocm10.2.0
-numpy<3
-soundfile
-pywebview
+# PyTorch isn't listed: the installer picks the build that fits the graphics card.
+numpy==2.5.5
+soundfile==0.14.0
+pywebview==6.2.1
+imageio-ffmpeg==0.8.2
+msvc-runtime==14.51.36231

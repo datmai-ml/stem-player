@@ -9,3 +9,6 @@ __pycache__/
 *.flac
 *.mp3
 *.wav
+
+# The built installer goes on the Releases page
+dist/
