@@ -5,3 +5,4 @@ pywebview==6.2.1
 imageio-ffmpeg==0.8.2
 msvc-runtime==14.51.36231
 yt-dlp[default,deno]==2026.12.12
+ytmusicapi==1.12.5

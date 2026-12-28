@@ -27,7 +27,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Stem Player Setup")]
 [assembly: AssemblyProduct("Stem Player")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
 
 class SetupError : Exception {
     public SetupError(string message) : base(message) { }
@@ -295,9 +295,12 @@ class Setup {
 
         string wanted = gpu.Torch + "\n" + Encoding.UTF8.GetString(Embedded("requirements.txt"));
         string marker = Path.Combine(app, "runtime.txt");
-        bool haveRuntime = File.Exists(marker) && File.ReadAllText(marker) == wanted;
+        string installed = File.Exists(marker) ? File.ReadAllText(marker) : "";
+        bool haveRuntime = installed == wanted;
+        // PyTorch is by far the biggest part, so an update keeps it unless it changed.
+        bool haveTorch = installed.StartsWith(gpu.Torch + "\n") && File.Exists(Path.Combine(python, "python.exe"));
         string model = Path.Combine(app, "models", "BS-Rofo-SW-Fixed.ckpt");
-        if (!haveRuntime) {
+        if (!haveTorch) {
             long free = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(Folder))).AvailableFreeSpace;
             if (free < 9L << 30) throw new SetupError("Stem Player needs 9 GB of free space to install, and "
                 + Path.GetPathRoot(Folder) + " has " + (free >> 30) + " GB. Free up some space or choose another drive.");
@@ -310,13 +313,17 @@ class Setup {
             if (!File.Exists(model)) Download(ModelUrl, model, ModelHash, n => Interlocked.Exchange(ref modelBytes, n));
             Interlocked.Exchange(ref modelBytes, ModelSize);
         });
-        Task runtimeTask = Task.Run(() => { if (!haveRuntime) InstallRuntime(marker, wanted); });
-        long expected = haveRuntime ? ModelSize : ModelSize + gpu.DownloadSize;
+        Task runtimeTask = Task.Run(() => { 
+            if (haveRuntime) return;
+            if (haveTorch) UpdateLibraries(marker, wanted);
+            else InstallRuntime(marker, wanted);
+        });
+        long expected = haveTorch ? ModelSize : ModelSize + gpu.DownloadSize;
         string cache = Path.Combine(work, "cache");
         Task both = Task.WhenAll(modelTask, runtimeTask);
         while (!((IAsyncResult)both).AsyncWaitHandle.WaitOne(1500)) {
             if (modelTask.IsFaulted || runtimeTask.IsFaulted) { StopChild(); break; }
-            long done = Interlocked.Read(ref modelBytes) + (haveRuntime ? 0 : gpu.Amd ? SizeOf(cache) : Interlocked.Read(ref torchBytes));
+            long done = Interlocked.Read(ref modelBytes) + (haveTorch ? 0 : gpu.Amd ? SizeOf(cache) : Interlocked.Read(ref torchBytes));
             double part = Math.Min(0.99, done / (double)expected);
             report(part < 0.99
                 ? string.Format("Downloading: {0:0.0} of about {1:0.0} GB", done / 1e9, expected / 1e9)
@@ -330,6 +337,14 @@ class Setup {
         File.WriteAllBytes(Exe(Folder), Embedded("Stem Player.exe"));
         try { DeleteFolder(work); } catch (Exception error) { Log("Leftover files: " + error.Message); }
         if (!portable) Register();
+    }
+
+    void UpdateLibraries(string marker, string wanted) {
+        string list = Path.Combine(work, "requirements.txt");
+        File.WriteAllBytes(list, Embedded("requirements.txt"));
+        Run(Path.Combine(python, "python.exe"), "-E -s -m pip install --break-system-packages --no-input"
+            + " --disable-pip-version-check --no-warn-script-location -r \"" + list + "\"", null);
+        File.WriteAllText(marker, wanted);
     }
 
     void InstallRuntime(string marker, string wanted) {
@@ -372,7 +387,7 @@ class Setup {
     public string Check() {
         report("Checking your graphics card", -1);
         try {
-            return Run(Path.Combine(python, "python.exe"), "-E -s -c \"import webview, soundfile, imageio_ffmpeg, yt_dlp, deno, torch; "
+            return Run(Path.Combine(python, "python.exe"), "-E -s -c \"import webview, soundfile, imageio_ffmpeg, yt_dlp, ytmusicapi, deno, torch; "
                 + "imageio_ffmpeg.get_ffmpeg_exe(); ok = torch.cuda.is_available(); "
                 + "ok and torch.stft(torch.ones(1, 8192, device='cuda'), 2048, return_complex=True).abs().sum().item(); "
                 + "print(torch.cuda.get_device_name(0) if ok else '')\"", null).Trim();

@@ -209,9 +209,11 @@ class Handler(BaseHTTPRequestHandler):
                 items = [dict(s) for s in songs.values()]
             return self.reply(sorted(items, key=lambda s: -s["added"]))
         if path == "/api/search":
-            text = parse_qs(urlparse(self.path).query).get("q", [""])[0].strip()[:200]
+            query = parse_qs(urlparse(self.path).query)
+            text = query.get("q", [""])[0].strip()[:200]
+            search = youtube.search_videos if query.get("kind") == ["videos"] else youtube.search_songs
             try:
-                return self.reply(youtube.search(text) if text else [])
+                return self.reply(search(text) if text else [])
             except (youtube.Failed, ValueError) as error:
                 return self.reply({"error": f"Search didn't work: {error}"}, 502)
         match = re.fullmatch(r"/stems/([0-9a-f]{12})/([a-z]+)\.flac", path)
