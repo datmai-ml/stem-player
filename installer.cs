@@ -27,7 +27,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Stem Player Setup")]
 [assembly: AssemblyProduct("Stem Player")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
 
 class SetupError : Exception {
     public SetupError(string message) : base(message) { }
@@ -128,7 +128,7 @@ class Setup {
     const long ModelSize = 699412152, InstalledSize = 5300000000;
     public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\StemPlayer";
     static readonly string[] AppFiles = {
-        "main.py", "server.py", "roformer.py", "index.html", "player-worklet.js", "icon.ico" };
+        "main.py", "server.py", "youtube.py", "roformer.py", "index.html", "player-worklet.js", "icon.ico" };
 
     public static readonly string LogFile = Path.Combine(Path.GetTempPath(), "Stem Player Setup.log");
     static readonly object logLock = new object();
@@ -372,7 +372,7 @@ class Setup {
     public string Check() {
         report("Checking your graphics card", -1);
         try {
-            return Run(Path.Combine(python, "python.exe"), "-E -s -c \"import webview, soundfile, imageio_ffmpeg, torch; "
+            return Run(Path.Combine(python, "python.exe"), "-E -s -c \"import webview, soundfile, imageio_ffmpeg, yt_dlp, deno, torch; "
                 + "imageio_ffmpeg.get_ffmpeg_exe(); ok = torch.cuda.is_available(); "
                 + "ok and torch.stft(torch.ones(1, 8192, device='cuda'), 2048, return_complex=True).abs().sum().item(); "
                 + "print(torch.cuda.get_device_name(0) if ok else '')\"", null).Trim();

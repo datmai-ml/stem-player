@@ -15,6 +15,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+import youtube
+
 ROOT = Path(__file__).resolve().parent
 LIBRARY = Path.home() / "Music" / "Stem Player"
 MODEL = ROOT / "models" / "BS-Rofo-SW-Fixed.ckpt"
@@ -95,14 +97,22 @@ def run_model(mix, song_id):
 
 def separate(song_id):
     global _model
-    import soundfile
+    folder = LIBRARY / song_id
+    source = folder / "source"
+    video = songs[song_id].get("video")
+    if video:
+        update(song_id, status="working", stage="Downloading", progress=0)
+        try:
+            youtube.download(video, folder, lambda done: update(song_id, progress=done))
+        except youtube.Failed as error:
+            raise ValueError(f"Couldn't download this song: {error}") from error
+    started = time.time()
+    update(song_id, status="working", stage="Reading the file", progress=0)
+
+    import soundfile  # these take a few seconds the first time
     import torch
     import roformer
 
-    folder = LIBRARY / song_id
-    started = time.time()
-    source = folder / "source"
-    update(song_id, status="working", stage="Reading the file", progress=0)
     wav = torch.from_numpy(decode(source))
 
     if not torch.cuda.is_available():  # ROCm cards also go by "cuda" in PyTorch
@@ -198,6 +208,12 @@ class Handler(BaseHTTPRequestHandler):
             with lock:
                 items = [dict(s) for s in songs.values()]
             return self.reply(sorted(items, key=lambda s: -s["added"]))
+        if path == "/api/search":
+            text = parse_qs(urlparse(self.path).query).get("q", [""])[0].strip()[:200]
+            try:
+                return self.reply(youtube.search(text) if text else [])
+            except (youtube.Failed, ValueError) as error:
+                return self.reply({"error": f"Search didn't work: {error}"}, 502)
         match = re.fullmatch(r"/stems/([0-9a-f]{12})/([a-z]+)\.flac", path)
         if match:
             return self.send_file(
@@ -213,6 +229,8 @@ class Handler(BaseHTTPRequestHandler):
                 show_window()
             return self.reply({"app": "Stem Player"})
         size = int(self.headers.get("Content-Length") or 0)
+        if url.path == "/api/import":
+            return self.import_video(size)
         if url.path != "/api/songs" or not 0 < size <= MAX_UPLOAD:
             self.close_connection = True
             return self.reply({"error": "That file is empty or larger than 1 GB."}, 400)
@@ -231,10 +249,25 @@ class Handler(BaseHTTPRequestHandler):
         if left:
             shutil.rmtree(folder, ignore_errors=True)
             return
+        self.add(song_id, Path(name).stem)
+
+    def import_video(self, size):
+        try:
+            wanted = json.loads(self.rfile.read(min(size, 10000)))
+            video, title = str(wanted["id"]), str(wanted["title"])[:200]
+        except (ValueError, KeyError, TypeError):
+            video = title = ""
+        if not youtube.VIDEO.fullmatch(video):
+            return self.reply({"error": "That isn't a song from the search."}, 400)
+        song_id = uuid.uuid4().hex[:12]
+        (LIBRARY / song_id).mkdir(parents=True)
+        self.add(song_id, title, video=video)
+
+    def add(self, song_id, title, **extra):
         with lock:
             songs[song_id] = {
-                "id": song_id, "title": Path(name).stem or "Untitled",
-                "added": time.time(), "status": "queued", "progress": 0,
+                "id": song_id, "title": title or "Untitled",
+                "added": time.time(), "status": "queued", "progress": 0, **extra,
             }
         jobs.put(song_id)
         self.reply({"id": song_id})

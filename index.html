@@ -27,6 +27,20 @@ h1 { font-size: 24px; font-weight: 650; margin: 0; flex: 1; min-width: 0; overfl
 .primary { background: var(--accent); color: #221b05; font-weight: 600; flex: none; }
 .primary:hover { background: #ffd568; }
 
+#search { display: flex; gap: 8px; }
+#search input { font: inherit; color: inherit; flex: 1; min-width: 0; min-height: 40px; padding: 0 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+#search input::placeholder { color: var(--dim); }
+#search button { min-height: 40px; }
+#found { margin: 8px 0 0; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
+#found ul { list-style: none; margin: 0; padding: 0; }
+#found li button { display: flex; gap: 14px; align-items: baseline; width: 100%; text-align: left; background: none; padding: 9px 10px; }
+#found li button:hover { background: var(--raised); }
+#found b { flex: 1; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+#found span { color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+#found .channel { max-width: 34%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#found p { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; padding: 4px 4px 2px 10px; color: var(--dim); font-size: 13px; }
+#find { margin-bottom: 20px; }
+
 #empty { border: 2px dashed var(--line); border-radius: 10px; padding: 64px 24px; text-align: center; color: var(--dim); }
 #empty strong { display: block; color: var(--text); font-size: 20px; margin-bottom: 6px; }
 body.dragging { box-shadow: inset 0 0 0 4px var(--accent); min-height: 100vh; }
@@ -83,11 +97,18 @@ h2 { font-size: 16px; font-weight: 600; margin: 36px 0 8px; }
 <main>
   <header>
     <h1 id="title">Stem Player</h1>
-    <button class="primary" id="add">Add a song</button>
+    <button class="primary" id="add">Add a file</button>
     <input type="file" id="file" accept="audio/*,video/mp4,.flac,.m4a,.ogg,.opus,.wma" multiple hidden>
   </header>
+  <div id="find">
+    <form id="search" role="search">
+      <input type="search" id="query" maxlength="200" placeholder="Search for a song or artist" aria-label="Search for a song" autocomplete="off" spellcheck="false">
+      <button id="go">Search</button>
+    </form>
+    <div id="found" hidden><ul></ul><p><span role="status"></span><button type="button">Close</button></p></div>
+  </div>
   <div id="notice" role="alert" hidden><span></span><button>Dismiss</button></div>
-  <div id="empty"><strong>Drop a song here</strong><span>It gets split into guitar, vocals, drums, bass, piano and everything else.</span></div>
+  <div id="empty"><strong>Search for a song, or drop a file here</strong><span>It gets split into guitar, vocals, drums, bass, piano and everything else.</span></div>
   <section id="mixer" aria-label="Stems" hidden></section>
   <p id="hint" hidden>Click a waveform to jump there. Drag across it to loop that part. Keys: Space plays, 1 to 6 mute, [ and ] change speed, L clears the loop.</p>
   <section id="library" hidden><h2>Your songs</h2><ul id="songs"></ul></section>
@@ -325,8 +346,9 @@ $('slower').onclick = () => changeSpeed(speed - 5);
 $('faster').onclick = () => changeSpeed(speed + 5);
 $('normal').onclick = () => changeSpeed(100);
 
+const typing = e => e.target.id === 'query';
 addEventListener('keydown', e => {
-  if (e.ctrlKey || e.metaKey || e.altKey || $('bar').hidden) return;
+  if (typing(e) || e.ctrlKey || e.metaKey || e.altKey || $('bar').hidden) return;
   if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) togglePlay(); }
   else if (e.key === '[') changeSpeed(speed - 5);
   else if (e.key === ']') changeSpeed(speed + 5);
@@ -334,7 +356,7 @@ addEventListener('keydown', e => {
   else if (stems[e.key - 1]) { const s = stems[e.key - 1]; s.mute = !s.mute; refreshMix(); }
 });
 // Space is play/pause everywhere, so stop it also pressing a focused button.
-addEventListener('keyup', e => { if (e.code === 'Space' && !$('bar').hidden) e.preventDefault(); });
+addEventListener('keyup', e => { if (e.code === 'Space' && !typing(e) && !$('bar').hidden) e.preventDefault(); });
 
 // ---------- library ----------
 let openWhenReady = null, timer;
@@ -376,7 +398,8 @@ function showSongs() {
     li.querySelector('progress').value = song.progress || 0;
     li.querySelector('.state').textContent = {
       ready: clock(song.duration || 0) + (song.device ? ` · split in ${song.seconds} s on ${song.device}` : ''), queued: 'Waiting', error: song.error,
-      working: song.stage === 'Splitting' ? `Splitting on ${song.device} ${percent}%` : song.stage,
+      working: song.stage === 'Splitting' ? `Splitting on ${song.device} ${percent}%`
+        : song.stage === 'Downloading' ? `Downloading ${percent}%` : song.stage,
     }[song.status];
     return li;
   }));
@@ -408,6 +431,51 @@ async function addFiles(files) {
     refresh();
   }
 }
+
+// ---------- search ----------
+const [foundList, foundNote] = $('found').children;
+let searchId = 0;
+function closeSearch() { searchId++; $('found').hidden = true; $('go').disabled = false; }
+foundNote.lastChild.onclick = closeSearch;
+$('query').onkeydown = e => { if (e.key === 'Escape') closeSearch(); };
+$('search').onsubmit = async e => {
+  e.preventDefault();
+  const text = $('query').value.trim(), mine = ++searchId, say = t => { foundNote.firstChild.textContent = t; };
+  if (!text) return closeSearch();
+  $('go').disabled = true;
+  $('found').hidden = false;
+  foundList.replaceChildren();
+  say('Searching…');
+  try {
+    const reply = await fetch('/api/search?q=' + encodeURIComponent(text));
+    const data = await reply.json();
+    if (mine !== searchId) return;
+    if (!reply.ok) throw new Error(data.error);
+    foundList.replaceChildren(...data.map(result => {
+      const li = document.createElement('li');
+      li.innerHTML = '<button type="button"><b></b><span class="channel"></span><span></span></button>';
+      const [title, channel, time] = li.firstChild.children;
+      title.textContent = result.title; channel.textContent = result.channel; time.textContent = clock(result.duration);
+      li.firstChild.onclick = () => importSong(result);
+      return li;
+    }));
+    say(data.length ? 'Results from YouTube. A FLAC you own splits more cleanly.' : 'Nothing found. Try the artist and song name.');
+  } catch (error) { if (mine === searchId) say(error.message); }
+  if (mine === searchId) $('go').disabled = false;
+};
+async function importSong(result) {
+  closeSearch();
+  notice('');
+  try {
+    const reply = await fetch('/api/import', { method: 'POST', body: JSON.stringify({ id: result.id, title: result.title }) });
+    const data = await reply.json();
+    if (!reply.ok) throw new Error(data.error);
+    $('query').value = '';
+    openWhenReady ??= data.id;
+  } catch (error) { notice(`Couldn't add ${result.title}. ${error.message}`); }
+  refresh();
+}
+
 $('add').onclick = () => $('file').click();
 $('file').onchange = () => { addFiles([...$('file').files]); $('file').value = ''; };
 addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('dragging'); });

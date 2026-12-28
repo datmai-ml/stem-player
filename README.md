@@ -25,13 +25,16 @@ To remove it, use **Settings > Apps** in Windows. Your split songs stay in `Musi
 
 ## Features
 
+- **Song search:** find a song on YouTube and split it in one click, or add your own file
 - **Six tracks:** guitar, vocals, drums, bass, piano and other, each with mute, solo and volume
 - **Speed from 50% to 150%** without changing the pitch
 - **Looping:** drag across a waveform to repeat a section
 - **Runs on your graphics card**, NVIDIA (CUDA) or AMD Radeon (ROCm)
-- **Private:** splitting and playback happen on your computer
+- **Private:** splitting and playback happen on your computer. Only searches and their downloads go to YouTube
 
 On a Radeon RX 7900 XT, a 4:17 song splits in about 22 seconds.
+
+YouTube audio is compressed, so a FLAC or CD copy you own splits more cleanly. Downloading may go against YouTube's terms, so only use it for songs you have the right to download.
 
 ## Keyboard shortcuts
 
@@ -50,6 +53,7 @@ On a Radeon RX 7900 XT, a 4:17 song splits in about 22 seconds.
 | `launcher.cs` | The small `.exe` that starts the app without a console |
 | `main.py` | Opens the window (pywebview and WebView2) |
 | `server.py` | Decodes songs with ffmpeg, runs the split queue and serves the page |
+| `youtube.py` | Searches YouTube and downloads audio with yt-dlp, and updates yt-dlp when it stops working |
 | `roformer.py` | The BS-RoFormer network in PyTorch, inference only |
 | `index.html` | The mixer |
 | `player-worklet.js` | Mixes the tracks and changes speed in real time |
@@ -70,3 +74,4 @@ This creates `dist\Stem-Player-Setup.exe`. The app's files are embedded in it. E
 
 - BS-RoFormer: [paper](https://arxiv.org/abs/2309.02612) and [reference implementation](https://github.com/lucidrains/BS-RoFormer)
 - Model: BS-RoFormer SW by jarredou. The installer downloads it from a [mirror](https://huggingface.co/FractalSurfer/BS-RoFormer-SW-6stem). Its author didn't state a license, so it isn't included in this repository.
+- Search and downloads: [yt-dlp](https://github.com/yt-dlp/yt-dlp) with [Deno](https://deno.com/)

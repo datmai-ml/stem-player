@@ -7,7 +7,7 @@ New-Item -ItemType Directory -Force $dist | Out-Null
 & $csc /nologo /target:winexe /r:System.Windows.Forms.dll "/win32icon:$PSScriptRoot\icon.ico" "/out:$dist\Stem Player.exe" "$PSScriptRoot\launcher.cs"
 if ($LASTEXITCODE) { throw 'Building the launcher failed.' }
 
-$embedded = 'main.py', 'server.py', 'roformer.py', 'index.html', 'player-worklet.js', 'icon.ico', 'requirements.txt' |
+$embedded = 'main.py', 'server.py', 'youtube.py', 'roformer.py', 'index.html', 'player-worklet.js', 'icon.ico', 'requirements.txt' |
     ForEach-Object { "/resource:$PSScriptRoot\$_,$_" }
 & $csc /nologo /optimize /platform:x64 /target:winexe `
     /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Management.dll `
