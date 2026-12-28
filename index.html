@@ -10,7 +10,7 @@
   color-scheme: dark;
   --bg: #17211f; --panel: #1f2c29; --raised: #2b3b37; --line: #3a4d48;
   --text: #edf2ea; --dim: #a3b5ae; --accent: #f0c24b; --warn: #ff9b86;
-  --side: 210px;
+  --side: 226px;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
@@ -50,7 +50,8 @@ body.dragging { box-shadow: inset 0 0 0 4px var(--accent); min-height: 100vh; }
 .strip { padding: 10px 14px; display: grid; grid-template-columns: 1fr auto auto; gap: 4px 6px; align-items: center; }
 .strip b { font-weight: 600; color: var(--c); }
 .strip button { min-height: 32px; padding: 0 10px; font-size: 13px; font-weight: 600; }
-.strip input { grid-column: 1 / -1; }
+.strip input { grid-column: 1 / 3; }
+.strip .sample { font-weight: 500; }
 .mute[aria-pressed=true] { background: var(--warn); color: #35110a; }
 .solo[aria-pressed=true] { background: var(--accent); color: #221b05; }
 .wave { position: relative; cursor: text; touch-action: pan-y; background: #1a2523; }
@@ -60,6 +61,13 @@ body.dragging { box-shadow: inset 0 0 0 4px var(--accent); min-height: 100vh; }
 .silent .wave canvas { opacity: .22; filter: grayscale(1); }
 .silent .strip b { color: var(--dim); }
 
+#sample { position: fixed; right: 24px; bottom: 92px; z-index: 2; width: min(430px, calc(100vw - 24px)); background: var(--raised); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; box-shadow: 0 10px 30px #0007; }
+#sample b { font-weight: 600; }
+#sample p { margin: 4px 0 10px; color: var(--dim); font-size: 13px; overflow-wrap: anywhere; }
+#sample audio { display: block; width: 100%; height: 40px; margin-bottom: 10px; }
+#sample div { display: flex; flex-wrap: wrap; gap: 8px; }
+#sample button { background: var(--line); }
+#sample .primary { background: var(--accent); }
 #hint { color: var(--dim); font-size: 13px; margin: 12px 2px 0; }
 #notice { background: #4a241c; border-radius: 8px; padding: 10px 14px; margin-bottom: 14px; display: flex; gap: 12px; align-items: center; justify-content: space-between; }
 
@@ -114,6 +122,10 @@ h2 { font-size: 16px; font-weight: 600; margin: 36px 0 8px; }
   <p id="hint" hidden>Click a waveform to jump there. Drag across it to loop that part. Keys: Space plays, 1 to 6 mute, [ and ] change speed, L clears the loop.</p>
   <section id="library" hidden><h2>Your songs</h2><ul id="songs"></ul></section>
 </main>
+<section id="sample" aria-label="Saved sample" hidden>
+  <b role="status"></b><p></p><audio controls></audio>
+  <div><button class="primary" id="showSample">Show the file</button><button id="openTone">Open TONE3000</button><button id="closeSample">Close</button></div>
+</section>
 <div id="bar" hidden><div>
   <button class="primary" id="play">Play</button>
   <span id="time"><b>0:00</b> / 0:00</span>
@@ -202,6 +214,7 @@ async function openSong(song) {
     if (mine !== loadId) return;
     setPlaying(false);
     send({ type: 'reset' });
+    closeSample();
     current = song.id; stems = []; position = 0; length = 0; setLoop(null);
     const saved = JSON.parse(localStorage.getItem('song:' + song.id) || '{}');
     setSpeed(saved.speed || 100);
@@ -238,12 +251,14 @@ function addRow(stem, number) {
   row.style.setProperty('--c', stem.color);
   row.innerHTML = `<div class="strip"><b></b>
     <button class="mute" title="Key ${number}">Mute</button><button class="solo">Solo</button>
-    <input type="range" min="0" max="1" step="0.01"></div><div class="wave"><canvas></canvas></div>`;
+    <input type="range" min="0" max="1" step="0.01"><button class="sample" title="Save a short clip of this track">Sample</button></div><div class="wave"><canvas></canvas></div>`;
   row.querySelector('b').textContent = stem.label;
-  const [mute, solo] = row.querySelectorAll('button'), volume = row.querySelector('input');
+  const [mute, solo, sample] = row.querySelectorAll('button'), volume = row.querySelector('input');
   mute.setAttribute('aria-label', `Mute ${stem.label}`);
   solo.setAttribute('aria-label', `Solo ${stem.label}`);
   volume.setAttribute('aria-label', `${stem.label} volume`);
+  sample.setAttribute('aria-label', `Save a sample of ${stem.label}`);
+  sample.onclick = () => saveSample(stem, sample);
   volume.value = stem.volume;
   mute.onclick = () => { stem.mute = !stem.mute; refreshMix(); };
   solo.onclick = () => { stem.solo = !stem.solo; refreshMix(); };
@@ -283,6 +298,34 @@ function remember() {
   localStorage.setItem('song:' + current, JSON.stringify({
     speed, stems: Object.fromEntries(stems.map(s => [s.name, { mute: s.mute, solo: s.solo, volume: s.volume }])),
   }));
+}
+
+// ---------- samples for tone searches ----------
+const samplePlayer = $('sample').querySelector('audio');
+function closeSample() { samplePlayer.pause(); samplePlayer.removeAttribute('src'); $('sample').hidden = true; }
+$('closeSample').onclick = closeSample;
+$('openTone').onclick = () => window.open('https://www.tone3000.com/search', '_blank');
+samplePlayer.onplay = () => { if (playing) togglePlay(); };
+async function saveSample(stem, button) {
+  const song = current;
+  notice('');
+  button.disabled = true;
+  try {
+    const post = (path, extra) => fetch(path, { method: 'POST', body: JSON.stringify({ id: song, stem: stem.name, ...extra }) });
+    const reply = await post('/api/sample', loop && { loop: [loop.start / RATE, loop.end / RATE] });
+    const data = await reply.json();
+    if (!reply.ok) throw new Error(data.error);
+    if (song !== current) return;
+    $('sample').querySelector('b').textContent = `${stem.label} sample saved, ${Math.round(data.end - data.start)} seconds`;
+    $('sample').querySelector('p').textContent = `From ${clock(data.start)} to ${clock(data.end)}. In TONE3000's search bar, press Audio and drop in the file. To pick another part, drag a loop of 2 to 30 seconds first.`;
+    samplePlayer.src = `/samples/${song}/${stem.name}.wav?${Date.now()}`;
+    $('sample').hidden = false;
+    $('showSample').onclick = async () => {
+      const shown = await post('/api/sample/show');
+      if (!shown.ok) notice((await shown.json()).error);
+    };
+  } catch (error) { notice(`Couldn't save a sample. ${error.message}`); }
+  button.disabled = false;
 }
 
 // Click jumps, drag makes a loop.
@@ -328,6 +371,7 @@ async function togglePlay() {
   if ($('play').disabled || !stems.length) return;
   if (ctx.state !== 'running') await ctx.resume();
   setPlaying(!playing);
+  if (playing) samplePlayer.pause();
   send({ type: playing ? 'play' : 'pause' });
 }
 $('play').onclick = togglePlay;
@@ -412,6 +456,7 @@ async function removeSong(song) {
   else {
     localStorage.removeItem('song:' + song.id);
     if (song.id === current) {
+      closeSample();
       loadId++; current = null; stems = []; length = 0; setPlaying(false); setLoop(null); send({ type: 'reset' });
       $('title').textContent = 'Stem Player';
       $('mixer').replaceChildren();

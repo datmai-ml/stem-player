@@ -28,6 +28,7 @@ To remove it, use **Settings > Apps** in Windows. Your split songs stay in `Musi
 - **Song search:** find the album version of a song on YouTube Music and split it in one click, or add your own file
 - **Six tracks:** guitar, vocals, drums, bass, piano and other, each with mute, solo and volume
 - **Speed from 50% to 150%** without changing the pitch
+- **Tone samples:** save a short clip of any track as a WAV, ready for [TONE3000](https://www.tone3000.com/)'s Search by Audio
 - **Looping:** drag across a waveform to repeat a section
 - **Runs on your graphics card**, NVIDIA (CUDA) or AMD Radeon (ROCm)
 - **Private:** splitting and playback happen on your computer. Only searches and their downloads go to YouTube
@@ -54,6 +55,7 @@ YouTube audio is compressed, so a FLAC or CD copy you own splits more cleanly. D
 | `main.py` | Opens the window (pywebview and WebView2) |
 | `server.py` | Decodes songs with ffmpeg, runs the split queue and serves the page |
 | `youtube.py` | Searches YouTube Music, downloads audio with yt-dlp, and updates both libraries when they stop working |
+| `sample.py` | Cuts a clip of one track, from the loop or from the part where it plays the most |
 | `roformer.py` | The BS-RoFormer network in PyTorch, inference only |
 | `index.html` | The mixer |
 | `player-worklet.js` | Mixes the tracks and changes speed in real time |

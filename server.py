@@ -15,10 +15,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+import sample
 import youtube
 
 ROOT = Path(__file__).resolve().parent
 LIBRARY = Path.home() / "Music" / "Stem Player"
+SAMPLES = LIBRARY / "Samples"
 MODEL = ROOT / "models" / "BS-Rofo-SW-Fixed.ckpt"
 PORT = 8765
 URL = f"http://127.0.0.1:{PORT}/"
@@ -30,6 +32,7 @@ PAGES = {
     "/player-worklet.js": ("player-worklet.js", "text/javascript; charset=utf-8"),
 }
 
+samples = {}  # (song id, track) -> the clip saved last
 songs = {}  # id -> song info, shown to the page as is
 lock = threading.Lock()
 jobs = queue.Queue()
@@ -220,6 +223,9 @@ class Handler(BaseHTTPRequestHandler):
         if match:
             return self.send_file(
                 LIBRARY / match[1] / f"{match[2]}.flac", "audio/flac", "max-age=86400")
+        match = re.fullmatch(r"/samples/([0-9a-f]{12})/([a-z]+)\.wav", path)
+        if match and match.groups() in samples:
+            return self.send_file(samples[match.groups()], "audio/wav", "no-store")
         self.reply({"error": "Not found"}, 404)
 
     def do_POST(self):
@@ -233,6 +239,8 @@ class Handler(BaseHTTPRequestHandler):
         size = int(self.headers.get("Content-Length") or 0)
         if url.path == "/api/import":
             return self.import_video(size)
+        if url.path in ("/api/sample", "/api/sample/show"):
+            return self.sample(size, show=url.path.endswith("show"))
         if url.path != "/api/songs" or not 0 < size <= MAX_UPLOAD:
             self.close_connection = True
             return self.reply({"error": "That file is empty or larger than 1 GB."}, 400)
@@ -253,9 +261,39 @@ class Handler(BaseHTTPRequestHandler):
             return
         self.add(song_id, Path(name).stem)
 
+    def read_json(self, size):
+        return json.loads(self.rfile.read(min(size, 10000)))
+
+    def sample(self, size, show):
+        try:
+            wanted = self.read_json(size)
+            key = song_id, track = str(wanted["id"]), str(wanted["stem"])
+            loop = [float(second) for second in wanted.get("loop") or []] or [None, None]
+            start, end = loop
+            song = songs[song_id]
+            if track not in song.get("stems", ()):
+                raise KeyError(track)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return self.reply({"error": "That track doesn't exist."}, 400)
+        if show:
+            if key not in samples or not samples[key].exists():
+                return self.reply({"error": "The clip was moved or deleted. Save it again."}, 404)
+            subprocess.Popen(f'explorer.exe /select,"{samples[key]}"')
+            return self.reply({"ok": True})
+        try:
+            import imageio_ffmpeg
+
+            path, start, end = sample.cut(
+                LIBRARY / song_id / f"{track}.flac", SAMPLES, f"{song['title']} - {track}",
+                imageio_ffmpeg.get_ffmpeg_exe(), start, end)
+        except (ValueError, OSError, RuntimeError) as error:
+            return self.reply({"error": str(error)}, 400)
+        samples[key] = path
+        self.reply({"file": path.name, "start": start, "end": end})
+
     def import_video(self, size):
         try:
-            wanted = json.loads(self.rfile.read(min(size, 10000)))
+            wanted = self.read_json(size)
             video, title = str(wanted["id"]), str(wanted["title"])[:200]
         except (ValueError, KeyError, TypeError):
             video = title = ""
