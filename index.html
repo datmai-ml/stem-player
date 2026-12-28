@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stem Player</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M2 6v4M6 2v12M10 5v6M14 3v10' stroke='%23e8674a' stroke-width='2.4' stroke-linecap='round'/></svg>">
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #17211f; --panel: #1f2c29; --raised: #2b3b37; --line: #3a4d48;
+  --text: #edf2ea; --dim: #a3b5ae; --accent: #f0c24b; --warn: #ff9b86;
+  --side: 210px;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+[hidden] { display: none !important; }
+button { font: inherit; color: inherit; background: var(--raised); border: 0; border-radius: 6px; min-height: 36px; padding: 0 14px; cursor: pointer; }
+button:hover { background: var(--line); }
+button:disabled { opacity: .45; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input[type=range] { accent-color: var(--c, var(--accent)); width: 100%; margin: 0; height: 24px; cursor: pointer; }
+main { max-width: 1180px; margin: 0 auto; padding: 24px 24px 130px; }
+
+header { display: flex; align-items: center; gap: 16px; margin-bottom: 20px; }
+h1 { font-size: 24px; font-weight: 650; margin: 0; flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.2; }
+.primary { background: var(--accent); color: #221b05; font-weight: 600; flex: none; }
+.primary:hover { background: #ffd568; }
+
+#empty { border: 2px dashed var(--line); border-radius: 10px; padding: 64px 24px; text-align: center; color: var(--dim); }
+#empty strong { display: block; color: var(--text); font-size: 20px; margin-bottom: 6px; }
+body.dragging { box-shadow: inset 0 0 0 4px var(--accent); min-height: 100vh; }
+
+.stem { --c: #999; display: grid; grid-template-columns: var(--side) 1fr; background: var(--panel); border-radius: 8px; margin-bottom: 6px; overflow: hidden; }
+.strip { padding: 10px 14px; display: grid; grid-template-columns: 1fr auto auto; gap: 4px 6px; align-items: center; }
+.strip b { font-weight: 600; color: var(--c); }
+.strip button { min-height: 32px; padding: 0 10px; font-size: 13px; font-weight: 600; }
+.strip input { grid-column: 1 / -1; }
+.mute[aria-pressed=true] { background: var(--warn); color: #35110a; }
+.solo[aria-pressed=true] { background: var(--accent); color: #221b05; }
+.wave { position: relative; cursor: text; touch-action: pan-y; background: #1a2523; }
+.wave canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.wave::after { content: ""; position: absolute; top: 0; bottom: 0; left: calc(var(--p, 0) * 100%); width: 2px; background: var(--text); pointer-events: none; }
+.looping .wave::before { content: ""; position: absolute; top: 0; bottom: 0; left: calc(var(--a) * 100%); width: calc((var(--b) - var(--a)) * 100%); background: #f0c24b2e; border-inline: 2px solid var(--accent); pointer-events: none; }
+.silent .wave canvas { opacity: .22; filter: grayscale(1); }
+.silent .strip b { color: var(--dim); }
+
+#hint { color: var(--dim); font-size: 13px; margin: 12px 2px 0; }
+#notice { background: #4a241c; border-radius: 8px; padding: 10px 14px; margin-bottom: 14px; display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+
+h2 { font-size: 16px; font-weight: 600; margin: 36px 0 8px; }
+#songs { list-style: none; margin: 0; padding: 0; }
+#songs li { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--raised); min-height: 52px; }
+#songs .open { flex: 1; min-width: 0; text-align: left; background: none; padding: 8px 4px; overflow-wrap: anywhere; }
+#songs .open:hover:not(:disabled) { color: var(--accent); }
+#songs .open:disabled { opacity: 1; }
+#songs .current .open { color: var(--accent); font-weight: 600; }
+#songs .state { color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; }
+#songs .failed { color: var(--warn); }
+#songs progress { width: 120px; accent-color: var(--accent); }
+#songs .remove { background: none; color: var(--dim); font-size: 13px; }
+#songs .remove:hover { color: var(--warn); }
+
+#bar { position: fixed; inset: auto 0 0; background: var(--panel); border-top: 1px solid var(--line); }
+#bar > div { max-width: 1180px; margin: 0 auto; padding: 14px 24px; display: flex; align-items: center; gap: 14px 24px; flex-wrap: wrap; }
+#play { min-width: 96px; min-height: 48px; font-size: 16px; }
+#time { font-variant-numeric: tabular-nums; min-width: 96px; color: var(--dim); }
+#time b { color: var(--text); font-weight: 600; }
+.speed { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 300px; max-width: 560px; }
+.volume { display: flex; align-items: center; gap: 10px; flex: 0 1 230px; }
+.volume output { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
+.speed output { font-size: 20px; font-weight: 650; min-width: 58px; text-align: right; font-variant-numeric: tabular-nums; }
+.speed button { min-width: 40px; flex: none; }
+@media (max-width: 700px) {
+  main { padding: 16px 12px 200px; }
+  .stem { grid-template-columns: 1fr; } .wave { height: 48px; }
+  #songs progress { width: 70px; }
+  #bar > div { padding: 12px; } .speed, .volume { min-width: 0; flex-basis: 100%; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 id="title">Stem Player</h1>
+    <button class="primary" id="add">Add a song</button>
+    <input type="file" id="file" accept="audio/*,video/mp4,.flac,.m4a,.ogg,.opus,.wma" multiple hidden>
+  </header>
+  <div id="notice" role="alert" hidden><span></span><button>Dismiss</button></div>
+  <div id="empty"><strong>Drop a song here</strong><span>It gets split into guitar, vocals, drums, bass, piano and everything else.</span></div>
+  <section id="mixer" aria-label="Stems" hidden></section>
+  <p id="hint" hidden>Click a waveform to jump there. Drag across it to loop that part. Keys: Space plays, 1 to 6 mute, [ and ] change speed, L clears the loop.</p>
+  <section id="library" hidden><h2>Your songs</h2><ul id="songs"></ul></section>
+</main>
+<div id="bar" hidden><div>
+  <button class="primary" id="play">Play</button>
+  <span id="time"><b>0:00</b> / 0:00</span>
+  <div class="speed">
+    <label for="speed">Speed</label>
+    <button id="slower" aria-label="Slower">−</button>
+    <input type="range" id="speed" min="50" max="150" step="5" value="100">
+    <button id="faster" aria-label="Faster">+</button>
+    <output for="speed" id="speedText">100%</output>
+    <button id="normal">Reset</button>
+  </div>
+  <div class="volume">
+    <label for="volume">Volume</label>
+    <input type="range" id="volume" min="0" max="100" value="100">
+    <output for="volume" id="volumeText">100%</output>
+  </div>
+  <button id="clearLoop" hidden>Clear loop</button>
+</div></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const STEMS = [
+  ['guitar', 'Guitar', '#f07a5a'], ['vocals', 'Vocals', '#f3cf6b'], ['drums', 'Drums', '#7cc7e8'],
+  ['bass', 'Bass', '#b99bf0'], ['piano', 'Piano', '#7fd6a0'], ['other', 'Other', '#d3cbb8'],
+];
+const RATE = 44100;
+let ctx, node, master, songs = [], current = null, stems = [];
+let length = 0, position = 0, playing = false, loop = null, speed = 100, loadId = 0;
+
+const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+function notice(text) { $('notice').firstChild.textContent = text; $('notice').hidden = !text; }
+$('notice').lastChild.onclick = () => notice('');
+
+// ---------- audio ----------
+async function startAudio() {
+  if (node) return;
+  ctx = new AudioContext({ sampleRate: RATE, latencyHint: 'interactive' });
+  await ctx.audioWorklet.addModule('player-worklet.js');
+  node = new AudioWorkletNode(ctx, 'stem-player', { numberOfInputs: 0, outputChannelCount: [2] });
+  master = new GainNode(ctx, { gain: masterGain() });
+  node.connect(master).connect(ctx.destination);
+  node.port.onmessage = ({ data }) => {
+    if (data.type === 'pos') position = data.sample;
+    else { setPlaying(false); position = 0; }
+    showPosition();
+  };
+}
+const send = (m, transfer) => node && node.port.postMessage(m, transfer || []);
+
+// One volume for everything, kept for all songs.
+const masterGain = () => ($('volume').value / 100) ** 2;
+$('volume').value = localStorage.getItem('volume') ?? 100;
+const showVolume = () => { $('volumeText').textContent = $('volume').value + '%'; };
+$('volume').oninput = () => {
+  showVolume();
+  localStorage.setItem('volume', $('volume').value);
+  if (master) master.gain.setTargetAtTime(masterGain(), ctx.currentTime, .015);
+};
+showVolume();
+
+const audible = s => !s.mute && (!stems.some(x => x.solo) || s.solo);
+const gain = s => audible(s) ? s.volume ** 2 : 0;
+
+function toInt16(f) {
+  const out = new Int16Array(f.length);
+  for (let i = 0; i < f.length; i++) out[i] = Math.max(-32768, Math.min(32767, Math.round(f[i] * 32768)));
+  return out;
+}
+function findPeaks(data) {
+  const n = 600, size = data.length / n, peaks = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    let top = 0;
+    for (let j = Math.floor(i * size); j < (i + 1) * size; j += 4) top = Math.max(top, Math.abs(data[j] || 0));
+    peaks[i] = top / 32768;
+  }
+  return peaks;
+}
+
+async function openSong(song) {
+  const mine = ++loadId;
+  notice('');
+  $('title').textContent = `Loading ${song.title}…`;
+  $('play').disabled = true;
+  try {
+    await startAudio();
+    if (mine !== loadId) return;
+    setPlaying(false);
+    send({ type: 'reset' });
+    current = song.id; stems = []; position = 0; length = 0; setLoop(null);
+    const saved = JSON.parse(localStorage.getItem('song:' + song.id) || '{}');
+    setSpeed(saved.speed || 100);
+    $('mixer').replaceChildren(); $('empty').hidden = true;
+    $('mixer').hidden = $('hint').hidden = $('bar').hidden = false;
+    showSongs(); showPosition();
+    for (const [name, label, color] of STEMS.filter(s => song.stems.includes(s[0]))) {
+      const reply = await fetch(`/stems/${song.id}/${name}.flac`);
+      if (!reply.ok) throw new Error(`The ${label.toLowerCase()} track is missing.`);
+      const audio = await ctx.decodeAudioData(await reply.arrayBuffer());
+      if (mine !== loadId) return;
+      const l = toInt16(audio.getChannelData(0)), r = toInt16(audio.getChannelData(audio.numberOfChannels - 1));
+      const stem = { name, label, color, peaks: findPeaks(l), mute: false, solo: false, volume: 1, ...(saved.stems || {})[name] };
+      length = Math.max(length, l.length);
+      stems.push(stem);
+      addRow(stem, stems.length);
+      send({ type: 'stem', l, r, gain: gain(stem) }, [l.buffer, r.buffer]);
+    }
+    refreshMix(false);
+    $('title').textContent = song.title;
+    $('play').disabled = false;
+    showPosition();
+  } catch (error) {
+    if (mine !== loadId) return;
+    $('title').textContent = song.title;
+    notice(`Couldn't open this song. ${error.message}`);
+  }
+}
+
+// ---------- mixer ----------
+function addRow(stem, number) {
+  const row = document.createElement('div');
+  row.className = 'stem';
+  row.style.setProperty('--c', stem.color);
+  row.innerHTML = `<div class="strip"><b></b>
+    <button class="mute" title="Key ${number}">Mute</button><button class="solo">Solo</button>
+    <input type="range" min="0" max="1" step="0.01"></div><div class="wave"><canvas></canvas></div>`;
+  row.querySelector('b').textContent = stem.label;
+  const [mute, solo] = row.querySelectorAll('button'), volume = row.querySelector('input');
+  mute.setAttribute('aria-label', `Mute ${stem.label}`);
+  solo.setAttribute('aria-label', `Solo ${stem.label}`);
+  volume.setAttribute('aria-label', `${stem.label} volume`);
+  volume.value = stem.volume;
+  mute.onclick = () => { stem.mute = !stem.mute; refreshMix(); };
+  solo.onclick = () => { stem.solo = !stem.solo; refreshMix(); };
+  volume.oninput = () => { stem.volume = +volume.value; refreshMix(); };
+  stem.row = row;
+  $('mixer').append(row);
+  drawWave(stem);
+  watchPointer(row.querySelector('.wave'));
+}
+
+function drawWave(stem) {
+  const canvas = stem.row.querySelector('canvas'), box = canvas.getBoundingClientRect();
+  const scale = devicePixelRatio || 1;
+  canvas.width = box.width * scale; canvas.height = box.height * scale;
+  const g = canvas.getContext('2d'), { width, height } = canvas, step = 3 * scale;
+  g.fillStyle = stem.color;
+  for (let x = 0; x < width; x += step) {
+    const from = Math.floor(x / width * stem.peaks.length);
+    const to = Math.max(from + 1, Math.floor((x + step) / width * stem.peaks.length));
+    const h = Math.max(scale, Math.sqrt(Math.max(...stem.peaks.subarray(from, to))) * height * .92);
+    g.fillRect(x, (height - h) / 2, 2 * scale, h);
+  }
+}
+addEventListener('resize', () => stems.forEach(drawWave));
+
+function refreshMix(save = true) {
+  for (const s of stems) {
+    s.row.classList.toggle('silent', !audible(s));
+    s.row.querySelector('.mute').setAttribute('aria-pressed', s.mute);
+    s.row.querySelector('.solo').setAttribute('aria-pressed', s.solo);
+  }
+  send({ type: 'gains', gains: stems.map(gain) });
+  if (save) remember();
+}
+function remember() {
+  if (!current) return;
+  localStorage.setItem('song:' + current, JSON.stringify({
+    speed, stems: Object.fromEntries(stems.map(s => [s.name, { mute: s.mute, solo: s.solo, volume: s.volume }])),
+  }));
+}
+
+// Click jumps, drag makes a loop.
+function watchPointer(wave) {
+  let start = null, startX = 0, before = null, dragged = false;
+  const at = e => { const b = wave.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - b.left) / b.width)); };
+  wave.onpointerdown = e => {
+    if (e.button || !length) return;
+    start = at(e); startX = e.clientX; before = loop; dragged = false;
+    wave.setPointerCapture(e.pointerId);
+  };
+  wave.onpointermove = e => {
+    if (start === null || (!dragged && Math.abs(e.clientX - startX) < 6)) return;
+    dragged = true;
+    const now = at(e);
+    showLoop({ start: Math.min(start, now) * length, end: Math.max(start, now) * length });
+  };
+  wave.onpointerup = e => {
+    if (start === null) return;
+    const now = at(e), a = Math.min(start, now) * length, b = Math.max(start, now) * length;
+    if (dragged && b - a > RATE / 4) { setLoop({ start: Math.round(a), end: Math.round(b) }); seek(a); }
+    else {
+      showLoop(before);
+      const spot = now * length;
+      if (loop && (spot < loop.start || spot >= loop.end)) setLoop(null);
+      seek(spot);
+    }
+    start = null;
+  };
+  wave.onpointercancel = () => { start = null; showLoop(before); };
+}
+function showLoop(value) {
+  $('mixer').classList.toggle('looping', !!value);
+  if (value) { $('mixer').style.setProperty('--a', value.start / length); $('mixer').style.setProperty('--b', value.end / length); }
+}
+function setLoop(value) { loop = value; showLoop(value); $('clearLoop').hidden = !value; send({ type: 'loop', loop: value }); }
+$('clearLoop').onclick = () => setLoop(null);
+
+// ---------- transport ----------
+function seek(sample) { send({ type: 'seek', sample }); position = sample; showPosition(); }
+function setPlaying(value) { playing = value; $('play').textContent = value ? 'Pause' : 'Play'; }
+async function togglePlay() {
+  if ($('play').disabled || !stems.length) return;
+  if (ctx.state !== 'running') await ctx.resume();
+  setPlaying(!playing);
+  send({ type: playing ? 'play' : 'pause' });
+}
+$('play').onclick = togglePlay;
+function showPosition() {
+  $('mixer').style.setProperty('--p', length ? position / length : 0);
+  $('time').firstChild.textContent = clock(position / RATE);
+  $('time').lastChild.textContent = ` / ${clock(length / RATE)}`;
+}
+function setSpeed(value) {
+  speed = Math.max(50, Math.min(150, value));
+  $('speed').value = speed; $('speedText').textContent = speed + '%';
+  send({ type: 'rate', rate: speed / 100 });
+}
+const changeSpeed = value => { setSpeed(value); remember(); };
+$('speed').oninput = () => changeSpeed(+$('speed').value);
+$('slower').onclick = () => changeSpeed(speed - 5);
+$('faster').onclick = () => changeSpeed(speed + 5);
+$('normal').onclick = () => changeSpeed(100);
+
+addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || $('bar').hidden) return;
+  if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) togglePlay(); }
+  else if (e.key === '[') changeSpeed(speed - 5);
+  else if (e.key === ']') changeSpeed(speed + 5);
+  else if (e.key.toLowerCase() === 'l') setLoop(null);
+  else if (stems[e.key - 1]) { const s = stems[e.key - 1]; s.mute = !s.mute; refreshMix(); }
+});
+// Space is play/pause everywhere, so stop it also pressing a focused button.
+addEventListener('keyup', e => { if (e.code === 'Space' && !$('bar').hidden) e.preventDefault(); });
+
+// ---------- library ----------
+let openWhenReady = null, timer;
+async function refresh() {
+  clearTimeout(timer);
+  try {
+    const reply = await fetch('/api/songs');
+    songs = await reply.json();
+    showSongs();
+    const ready = songs.find(s => s.id === openWhenReady && s.status === 'ready');
+    if (ready) { openWhenReady = null; if (!playing) openSong(ready); }
+    if (songs.some(s => s.status === 'queued' || s.status === 'working')) timer = setTimeout(refresh, 700);
+  } catch { notice('Stem Player has stopped. Close it and open it again.'); }
+}
+function showSongs() {
+  $('library').hidden = !songs.length;
+  const old = new Map([...$('songs').children].map(li => [li.dataset.key, li]));
+  $('songs').replaceChildren(...songs.map(song => {
+    // Rows only change when their state does, so buttons stay clickable during a split.
+    const key = [song.id, song.status, song.stage, song.id === current].join();
+    let li = old.get(key);
+    if (!li) {
+      li = document.createElement('li');
+      li.dataset.key = key;
+      li.classList.toggle('current', song.id === current);
+      li.innerHTML = '<button class="open"></button><progress max="1" hidden></progress><span class="state"></span><button class="remove">Remove</button>';
+      const [open, bar, state, remove] = li.children;
+      open.textContent = song.title;
+      open.disabled = song.status !== 'ready';
+      open.onclick = () => openSong(song);
+      bar.setAttribute('aria-label', 'Splitting progress');
+      bar.hidden = song.status !== 'working';
+      remove.hidden = !bar.hidden;
+      state.classList.toggle('failed', song.status === 'error');
+      remove.setAttribute('aria-label', `Remove ${song.title}`);
+      remove.onclick = () => removeSong(song);
+    }
+    const percent = Math.round((song.progress || 0) * 100);
+    li.querySelector('progress').value = song.progress || 0;
+    li.querySelector('.state').textContent = {
+      ready: clock(song.duration || 0) + (song.device ? ` · split in ${song.seconds} s on ${song.device}` : ''), queued: 'Waiting', error: song.error,
+      working: song.stage === 'Splitting' ? `Splitting on ${song.device} ${percent}%` : song.stage,
+    }[song.status];
+    return li;
+  }));
+}
+async function removeSong(song) {
+  if (song.status === 'ready' && !confirm(`Remove "${song.title}" and its stems? Your original file is not touched.`)) return;
+  const reply = await fetch('/api/songs/' + song.id, { method: 'DELETE' });
+  if (!reply.ok) notice((await reply.json()).error);
+  else {
+    localStorage.removeItem('song:' + song.id);
+    if (song.id === current) {
+      loadId++; current = null; stems = []; length = 0; setPlaying(false); setLoop(null); send({ type: 'reset' });
+      $('title').textContent = 'Stem Player';
+      $('mixer').replaceChildren();
+      $('mixer').hidden = $('hint').hidden = $('bar').hidden = true; $('empty').hidden = false;
+    }
+  }
+  refresh();
+}
+async function addFiles(files) {
+  notice('');
+  for (const file of files) {
+    try {
+      const reply = await fetch('/api/songs?name=' + encodeURIComponent(file.name), { method: 'POST', body: file });
+      const data = await reply.json();
+      if (!reply.ok) throw new Error(data.error);
+      openWhenReady ??= data.id;
+    } catch (error) { notice(`Couldn't add ${file.name}. ${error.message}`); }
+    refresh();
+  }
+}
+$('add').onclick = () => $('file').click();
+$('file').onchange = () => { addFiles([...$('file').files]); $('file').value = ''; };
+addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('dragging'); });
+addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('dragging'); });
+addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('dragging'); addFiles([...e.dataTransfer.files]); });
+refresh();
+</script>
+</body>
+</html>

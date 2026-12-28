@@ -1,0 +1,6 @@
+--index-url https://pypi.org/simple
+--extra-index-url https://stable.repo.amd.com/rocm/whl-next/
+torch[device-gfx1100]==2.15.0+rocm10.2.0
+numpy<3
+soundfile
+pywebview

@@ -1,0 +1,11 @@
+# Local tools and caches
+.claude/
+__pycache__/
+*.pyc
+
+# Never commit models or music
+*.ckpt
+*.part
+*.flac
+*.mp3
+*.wav
