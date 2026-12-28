@@ -270,6 +270,9 @@ class Handler(BaseHTTPRequestHandler):
             key = song_id, track = str(wanted["id"]), str(wanted["stem"])
             loop = [float(second) for second in wanted.get("loop") or []] or [None, None]
             start, end = loop
+            side = wanted.get("side", "both")
+            if side not in ("both", "left", "right"):
+                raise ValueError(side)
             song = songs[song_id]
             if track not in song.get("stems", ()):
                 raise KeyError(track)
@@ -284,8 +287,8 @@ class Handler(BaseHTTPRequestHandler):
             import imageio_ffmpeg
 
             path, start, end = sample.cut(
-                LIBRARY / song_id / f"{track}.flac", SAMPLES, f"{song['title']} - {track}",
-                imageio_ffmpeg.get_ffmpeg_exe(), start, end)
+                LIBRARY / song_id / f"{track}.flac", SAMPLES, f"{song['title']} - {track}" + (f" {side}" if side != "both" else ""),
+                imageio_ffmpeg.get_ffmpeg_exe(), start, end, side)
         except (ValueError, OSError, RuntimeError) as error:
             return self.reply({"error": str(error)}, 400)
         samples[key] = path

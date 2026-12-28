@@ -27,7 +27,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Stem Player Setup")]
 [assembly: AssemblyProduct("Stem Player")]
-[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyVersion("1.5.0.0")]
 
 class SetupError : Exception {
     public SetupError(string message) : base(message) { }

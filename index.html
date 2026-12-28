@@ -52,6 +52,9 @@ body.dragging { box-shadow: inset 0 0 0 4px var(--accent); min-height: 100vh; }
 .strip button { min-height: 32px; padding: 0 10px; font-size: 13px; font-weight: 600; }
 .strip input { grid-column: 1 / 3; }
 .strip .sample { font-weight: 500; }
+.sides { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; margin-top: 4px; border-radius: 6px; overflow: hidden; }
+.sides button { min-height: 28px; border-radius: 0; font-weight: 500; }
+.sides button[aria-pressed=true] { background: var(--c); color: #221005; font-weight: 600; }
 .mute[aria-pressed=true] { background: var(--warn); color: #35110a; }
 .solo[aria-pressed=true] { background: var(--accent); color: #221b05; }
 .wave { position: relative; cursor: text; touch-action: pan-y; background: #1a2523; }
@@ -187,18 +190,20 @@ $('volume').oninput = () => {
 showVolume();
 
 const audible = s => !s.mute && (!stems.some(x => x.solo) || s.solo);
-const gain = s => audible(s) ? s.volume ** 2 : 0;
+// Left and right have their own volume, so one side can be left out.
+const gains = s => ['right', 'left'].map(other => audible(s) && s.side !== other ? s.volume ** 2 : 0);
 
 function toInt16(f) {
   const out = new Int16Array(f.length);
   for (let i = 0; i < f.length; i++) out[i] = Math.max(-32768, Math.min(32767, Math.round(f[i] * 32768)));
   return out;
 }
-function findPeaks(data) {
-  const n = 600, size = data.length / n, peaks = new Float32Array(n);
+function findPeaks(...sides) {
+  const n = 600, size = sides[0].length / n, peaks = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     let top = 0;
-    for (let j = Math.floor(i * size); j < (i + 1) * size; j += 4) top = Math.max(top, Math.abs(data[j] || 0));
+    for (const data of sides)
+      for (let j = Math.floor(i * size); j < (i + 1) * size; j += 4) top = Math.max(top, Math.abs(data[j] || 0));
     peaks[i] = top / 32768;
   }
   return peaks;
@@ -227,11 +232,11 @@ async function openSong(song) {
       const audio = await ctx.decodeAudioData(await reply.arrayBuffer());
       if (mine !== loadId) return;
       const l = toInt16(audio.getChannelData(0)), r = toInt16(audio.getChannelData(audio.numberOfChannels - 1));
-      const stem = { name, label, color, peaks: findPeaks(l), mute: false, solo: false, volume: 1, ...(saved.stems || {})[name] };
+      const stem = { name, label, color, peaks: { both: findPeaks(l, r), left: findPeaks(l), right: findPeaks(r) }, side: 'both', mute: false, solo: false, volume: 1, ...(saved.stems || {})[name] };
       length = Math.max(length, l.length);
       stems.push(stem);
       addRow(stem, stems.length);
-      send({ type: 'stem', l, r, gain: gain(stem) }, [l.buffer, r.buffer]);
+      send({ type: 'stem', l, r, gains: gains(stem) }, [l.buffer, r.buffer]);
     }
     refreshMix(false);
     $('title').textContent = song.title;
@@ -251,7 +256,9 @@ function addRow(stem, number) {
   row.style.setProperty('--c', stem.color);
   row.innerHTML = `<div class="strip"><b></b>
     <button class="mute" title="Key ${number}">Mute</button><button class="solo">Solo</button>
-    <input type="range" min="0" max="1" step="0.01"><button class="sample" title="Save a short clip of this track">Sample</button></div><div class="wave"><canvas></canvas></div>`;
+    <input type="range" min="0" max="1" step="0.01"><button class="sample" title="Save a short clip of this track">Sample</button>
+    ${stem.name === 'guitar' ? `<div class="sides" role="group" aria-label="Guitar side" title="Two guitars are often on opposite sides">
+      <button data-side="both">Both</button><button data-side="left">Left</button><button data-side="right">Right</button></div>` : ''}</div><div class="wave"><canvas></canvas></div>`;
   row.querySelector('b').textContent = stem.label;
   const [mute, solo, sample] = row.querySelectorAll('button'), volume = row.querySelector('input');
   mute.setAttribute('aria-label', `Mute ${stem.label}`);
@@ -263,6 +270,8 @@ function addRow(stem, number) {
   mute.onclick = () => { stem.mute = !stem.mute; refreshMix(); };
   solo.onclick = () => { stem.solo = !stem.solo; refreshMix(); };
   volume.oninput = () => { stem.volume = +volume.value; refreshMix(); };
+  for (const button of row.querySelectorAll('[data-side]'))
+    button.onclick = () => { stem.side = button.dataset.side; refreshMix(); drawWave(stem); };
   stem.row = row;
   $('mixer').append(row);
   drawWave(stem);
@@ -273,12 +282,12 @@ function drawWave(stem) {
   const canvas = stem.row.querySelector('canvas'), box = canvas.getBoundingClientRect();
   const scale = devicePixelRatio || 1;
   canvas.width = box.width * scale; canvas.height = box.height * scale;
-  const g = canvas.getContext('2d'), { width, height } = canvas, step = 3 * scale;
+  const g = canvas.getContext('2d'), { width, height } = canvas, step = 3 * scale, peaks = stem.peaks[stem.side];
   g.fillStyle = stem.color;
   for (let x = 0; x < width; x += step) {
-    const from = Math.floor(x / width * stem.peaks.length);
-    const to = Math.max(from + 1, Math.floor((x + step) / width * stem.peaks.length));
-    const h = Math.max(scale, Math.sqrt(Math.max(...stem.peaks.subarray(from, to))) * height * .92);
+    const from = Math.floor(x / width * peaks.length);
+    const to = Math.max(from + 1, Math.floor((x + step) / width * peaks.length));
+    const h = Math.max(scale, Math.sqrt(Math.max(...peaks.subarray(from, to))) * height * .92);
     g.fillRect(x, (height - h) / 2, 2 * scale, h);
   }
 }
@@ -289,14 +298,15 @@ function refreshMix(save = true) {
     s.row.classList.toggle('silent', !audible(s));
     s.row.querySelector('.mute').setAttribute('aria-pressed', s.mute);
     s.row.querySelector('.solo').setAttribute('aria-pressed', s.solo);
+    for (const button of s.row.querySelectorAll('[data-side]')) button.setAttribute('aria-pressed', button.dataset.side === s.side);
   }
-  send({ type: 'gains', gains: stems.map(gain) });
+  send({ type: 'gains', gains: stems.flatMap(gains) });
   if (save) remember();
 }
 function remember() {
   if (!current) return;
   localStorage.setItem('song:' + current, JSON.stringify({
-    speed, stems: Object.fromEntries(stems.map(s => [s.name, { mute: s.mute, solo: s.solo, volume: s.volume }])),
+    speed, stems: Object.fromEntries(stems.map(s => [s.name, { mute: s.mute, solo: s.solo, volume: s.volume, side: s.side }])),
   }));
 }
 
@@ -307,16 +317,16 @@ $('closeSample').onclick = closeSample;
 $('openTone').onclick = () => window.open('https://www.tone3000.com/search', '_blank');
 samplePlayer.onplay = () => { if (playing) togglePlay(); };
 async function saveSample(stem, button) {
-  const song = current;
+  const song = current, side = stem.side;
   notice('');
   button.disabled = true;
   try {
-    const post = (path, extra) => fetch(path, { method: 'POST', body: JSON.stringify({ id: song, stem: stem.name, ...extra }) });
+    const post = (path, extra) => fetch(path, { method: 'POST', body: JSON.stringify({ id: song, stem: stem.name, side, ...extra }) });
     const reply = await post('/api/sample', loop && { loop: [loop.start / RATE, loop.end / RATE] });
     const data = await reply.json();
     if (!reply.ok) throw new Error(data.error);
     if (song !== current) return;
-    $('sample').querySelector('b').textContent = `${stem.label} sample saved, ${Math.round(data.end - data.start)} seconds`;
+    $('sample').querySelector('b').textContent = `${stem.label}${side === 'both' ? '' : ` (${side})`} sample saved, ${Math.round(data.end - data.start)} seconds`;
     $('sample').querySelector('p').textContent = `From ${clock(data.start)} to ${clock(data.end)}. In TONE3000's search bar, press Audio and drop in the file. To pick another part, drag a loop of 2 to 30 seconds first.`;
     samplePlayer.src = `/samples/${song}/${stem.name}.wav?${Date.now()}`;
     $('sample').hidden = false;

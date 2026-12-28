@@ -22,13 +22,14 @@ def busiest(sound, rate, seconds=SECONDS):
     return int(total.argmax()) / 2
 
 
-def cut(track, folder, name, ffmpeg, start=None, end=None):
+def cut(track, folder, name, ffmpeg, start=None, end=None, side="both"):
     """Saves a mono 48 kHz, 24-bit WAV and returns (path, start, end)."""
     import numpy as np
     import soundfile
 
     sound, rate = soundfile.read(track, dtype="float32", always_2d=True)
-    sound = sound.mean(1)
+    # Two guitars are often on opposite sides, so one side can be one guitar.
+    sound = sound.mean(1) if side == "both" else sound[:, 0 if side == "left" else -1]
     length = len(sound) / rate
     if start is None:
         start = busiest(sound, rate)

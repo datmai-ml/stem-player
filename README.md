@@ -28,6 +28,7 @@ To remove it, use **Settings > Apps** in Windows. Your split songs stay in `Musi
 - **Song search:** find the album version of a song on YouTube Music and split it in one click, or add your own file
 - **Six tracks:** guitar, vocals, drums, bass, piano and other, each with mute, solo and volume
 - **Speed from 50% to 150%** without changing the pitch
+- **Two guitars:** play only the left or right side of the guitar track, where many recordings keep separate parts
 - **Tone samples:** save a short clip of any track as a WAV, ready for [TONE3000](https://www.tone3000.com/)'s Search by Audio
 - **Looping:** drag across a waveform to repeat a section
 - **Runs on your graphics card**, NVIDIA (CUDA) or AMD Radeon (ROCm)

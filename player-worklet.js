@@ -19,8 +19,8 @@ class StemPlayer extends AudioWorkletProcessor {
   }
 
   reset() {
-    this.stems = [];       // { l, r } as Int16Array
-    this.gains = [];       // where each volume is now
+    this.sides = [];       // Int16Array each: left and right of stem 1, then of stem 2, ...
+    this.gains = [];       // where the volume of each side is now
     this.targets = [];     // where each volume is heading
     this.length = 0;
     this.rate = this.rate || 1;
@@ -40,14 +40,14 @@ class StemPlayer extends AudioWorkletProcessor {
   receive(m) {
     if (m.type === 'reset') this.reset();
     else if (m.type === 'stem') {
-      this.stems.push({ l: m.l, r: m.r });
-      this.gains.push(m.gain);
-      this.targets.push(m.gain);
+      this.sides.push(m.l, m.r);
+      this.gains.push(...m.gains);
+      this.targets.push(...m.gains);
       this.length = Math.max(this.length, m.l.length);
     } else if (m.type === 'gains') this.targets = m.gains;
     else if (m.type === 'rate') this.rate = m.rate;
     else if (m.type === 'loop') this.loop = m.loop;
-    else if (m.type === 'play') this.playing = this.stems.length > 0;
+    else if (m.type === 'play') this.playing = this.sides.length > 0;
     else if (m.type === 'pause') this.playing = false;
     else if (m.type === 'seek') {
       const from = this.last;
@@ -59,25 +59,25 @@ class StemPlayer extends AudioWorkletProcessor {
 
   mix(start, [L, R]) {
     L.fill(0); R.fill(0);
-    for (let s = 0; s < this.stems.length; s++) {
+    for (let s = 0; s < this.sides.length; s++) {
       let g = this.gains[s] / 32768;
       const step = (this.targets[s] / 32768 - g) / HOP;
       if (g === 0 && step === 0) continue;
-      const { l, r } = this.stems[s];
+      const side = this.sides[s], out = s % 2 ? R : L;
       for (let i = 0, p = start; i < HOP; i++, p++, g += step) {
-        if (p >= 0 && p < l.length) { L[i] += l[p] * g; R[i] += r[p] * g; }
+        if (p >= 0 && p < side.length) out[i] += side[p] * g;
       }
     }
   }
 
   mono(start, out) {
     out.fill(0);
-    for (let s = 0; s < this.stems.length; s++) {
+    for (let s = 0; s < this.sides.length; s++) {
       const g = this.targets[s];
       if (g === 0) continue;
-      const { l, r } = this.stems[s];
+      const side = this.sides[s];
       for (let i = 0, p = start; i < out.length; i++, p++) {
-        if (p >= 0 && p < l.length) out[i] += (l[p] + r[p]) * g;
+        if (p >= 0 && p < side.length) out[i] += side[p] * g;
       }
     }
   }
